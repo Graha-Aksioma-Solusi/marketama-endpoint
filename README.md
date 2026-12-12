@@ -38,8 +38,8 @@ Ganti `<domain-enesis>` dengan domain Enesis yang dipakai sehari-hari (yang sama
 
 ## Mendapatkan kunci API
 
-Kunci API **dibuat oleh root** dari konsol server Enesis, tidak ada menu web untuk itu. Minta kunci ke pengelola Enesis
-dengan menyebutkan:
+Kunci API **dibuat oleh root** Enesis (Super Admin dan Admin pun tidak bisa). Minta kunci ke pengelola Enesis dengan
+menyebutkan:
 
 1. **Nama pemakai** kunci (mis. "Manajemen - Laporan Bulanan"), supaya pemakaian bisa dilacak dan kuncinya bisa dicabut
    sendiri-sendiri.
@@ -52,7 +52,16 @@ sidiknya, jadi kunci yang hilang tidak bisa dilihat lagi: minta kunci baru, lalu
 Kunci API ini **bukan** `APP_KEY` di `.env` Enesis. `APP_KEY` adalah kunci enkripsi data sensitif karyawan yang wajib
 sama dengan aplikasi Laravel; jangan diubah atau dibagikan.
 
-Untuk pengelola (root), perintah di server (dari folder rilis, sebagai user aplikasi):
+Untuk pengelola (root), ada dua cara:
+
+**1. Menu web** (dianjurkan): login sebagai root → sidebar **Sistem → Kunci Report API**.
+
+- **Buat Kunci**: isi nama pemakai, pilih endpoint, centang *Sertakan data gaji* bila perlu, lalu *Semua Depo* atau pilih
+  Depo tertentu. Kunci tampil sekali di layar dengan tombol *Salin*; setelah jendela ditutup kunci tidak bisa dilihat lagi.
+- **Daftar kunci**: pemakai, awalan kunci (`enk_xxxxxxxx…`), endpoint, data gaji, Depo, status, terakhir dipakai, pembuat.
+- **Cabut**: kunci langsung ditolak (401) dan tidak bisa diaktifkan lagi; buat kunci baru bila masih dibutuhkan.
+
+**2. Konsol server** (dari folder rilis, sebagai user aplikasi):
 
 ```bash
 cd /opt/enesis/current && sudo -u enesis ./enesis api:kunci buat --nama="Manajemen" --gaji
