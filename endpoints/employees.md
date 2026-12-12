@@ -34,9 +34,16 @@ Urutan sama dengan Report API Marketama.
 | 19 | `active` | `1` / `0` | `1` = aktif dan sudah mulai bekerja; `0` = tidak aktif (keluar) atau belum mulai |
 | 20 | `multiarea` | `1` / `0` | `1` = punya lebih dari satu area aktif |
 | 21 | `confirm_date` | null | Selalu null |
-| 22 | `created_at` | waktu WIB / null | Waktu data karyawan pertama tercatat di Enesis (data lama: perkiraan terbaik, bisa null) |
-| 23 | `updated_at` | waktu WIB / null | Waktu perubahan terakhir: data karyawan, Depo, koordinator, atau area salesnya |
+| 22 | `created_at` | waktu WIB / null | Waktu data karyawan pertama tercatat di Enesis (data lama: perkiraan terbaik, bisa null)¹ |
+| 23 | `updated_at` | waktu WIB / null | Waktu perubahan terakhir: data karyawan, Depo, koordinator, atau area salesnya¹ |
 | 24 | `polygon_updated_at` | waktu WIB / null | Waktu perubahan terakhir batas (poligon) area aktif karyawan |
+
+¹ Bila database Enesis belum memasang migrasi 0052, `created_at` = waktu tarik pertama dari Marketama (atau waktu ubah
+terakhir bila kosong) dan `updated_at` = waktu ubah data karyawan saja: pindah Depo, ganti koordinator, dan perubahan
+area belum memajukannya. Lihat [Sinkron bertahap](../README.md#sinkron-bertahap-hanya-data-yang-berubah).
+
+Sumber data: `mk_karyawan` (nama, kontak, tanggal kerja, gaji), view `karyawan_kini` (Depo, koordinator, dan status
+aktif hari ini), `mk_karyawan_area` + `mk_area` (area aktif dan poligon), `kategori_karyawan` (ID kategori Marketama).
 
 Data pribadi lain (NIK, alamat, rekening bank, BPJS, kontak darurat) **tidak** tersedia lewat API.
 

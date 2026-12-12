@@ -20,16 +20,19 @@ if [ -n "$filter" ]; then
 fi
 
 tmp="$(mktemp)"
-trap 'rm -f "$tmp"' EXIT
+hdr="$(mktemp)"
+trap 'rm -f "$tmp" "$hdr"' EXIT
 halaman=0
 baris=0
 : > "$keluar"
 
 while [ -n "$url" ] && [ "$url" != "null" ]; do
-  kode="$(curl -sS -o "$tmp" -w '%{http_code}' -H "Authorization: Bearer ${ENESIS_API_KEY}" "$url")"
+  kode="$(curl -sS -o "$tmp" -D "$hdr" -w '%{http_code}' -H "Authorization: Bearer ${ENESIS_API_KEY}" "$url")"
   if [ "$kode" = "429" ]; then
-    echo "Terlalu banyak permintaan, tunggu 60 detik..." >&2
-    sleep 60
+    tunggu="$(awk -F': *' 'tolower($1)=="retry-after"{gsub(/\r/,"",$2); print $2}' "$hdr" | tail -n1)"
+    case "$tunggu" in ''|*[!0-9]*) tunggu=60 ;; esac
+    echo "Terlalu banyak permintaan, tunggu ${tunggu} detik..." >&2
+    sleep "$tunggu"
     continue
   fi
   if [ "$kode" != "200" ]; then
