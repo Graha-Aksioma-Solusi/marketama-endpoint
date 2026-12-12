@@ -8,6 +8,8 @@ sudah membaca API Marketama cukup mengganti alamat dan kuncinya.
 
 > Status: endpoint pertama `GET /api/v1/fns/master/employees` (issue
 > [Graha-Aksioma-Solusi/enesis#237](https://github.com/Graha-Aksioma-Solusi/enesis/issues/237)). Endpoint lain menyusul.
+> Implementasinya layanan terpisah [Graha-Aksioma-Solusi/enesis-api](https://github.com/Graha-Aksioma-Solusi/enesis-api):
+> membaca database PostgreSQL Enesis (hanya baca), kunci API dan batas permintaan disimpan di Redis.
 > Semua contoh di repo ini memakai `YOUR_API_KEY` dan data rekaan; jangan pernah menyimpan kunci asli di repo ini.
 
 ## Daftar isi
@@ -28,17 +30,19 @@ sudah membaca API Marketama cukup mengganti alamat dan kuncinya.
 
 ## Alamat (base URL)
 
-API ada di domain aplikasi Enesis yang sama, di bawah prefix `/api/v1/fns/`:
+API dilayani oleh layanan **enesis-api**, di bawah prefix `/api/v1/fns/`:
 
 ```
 https://<domain-enesis>/api/v1/fns/
 ```
 
-Ganti `<domain-enesis>` dengan domain Enesis yang dipakai sehari-hari (yang sama dengan alamat login web). Hanya HTTPS.
+Ganti `<domain-enesis>` dengan alamat yang diberikan pengelola Enesis bersama kunci API. Alamat ini bisa sama dengan
+domain web Enesis (bila `/api/v1/fns/` diteruskan ke enesis-api oleh reverse proxy) atau domain/port tersendiri. Di luar
+jaringan lokal selalu pakai HTTPS.
 
 ## Mendapatkan kunci API
 
-Kunci API **dibuat oleh root** Enesis (Super Admin dan Admin pun tidak bisa). Minta kunci ke pengelola Enesis dengan
+Kunci API **dibuat oleh pengelola server enesis-api** (bukan dari akun web Enesis). Minta kunci ke pengelola Enesis dengan
 menyebutkan:
 
 1. **Nama pemakai** kunci (mis. "Manajemen - Laporan Bulanan"), supaya pemakaian bisa dilacak dan kuncinya bisa dicabut
@@ -46,35 +50,29 @@ menyebutkan:
 2. **Perlu data gaji atau tidak.** Kolom gaji pokok dan tunjangan hanya terisi untuk kunci yang dibuat dengan izin gaji.
 3. **Semua Depo atau Depo tertentu saja.**
 
-Kunci berbentuk `enk_` diikuti 40 huruf/angka. Kunci **hanya ditampilkan sekali** saat dibuat; Enesis hanya menyimpan
-sidiknya, jadi kunci yang hilang tidak bisa dilihat lagi: minta kunci baru, lalu kunci lama dicabut.
+Kunci berbentuk `enk_` diikuti 64 karakter heksadesimal (`0`–`9`, `a`–`f`). Kunci **hanya ditampilkan sekali** saat
+dibuat; enesis-api hanya menyimpan sidik SHA-256-nya, jadi kunci yang hilang tidak bisa dilihat lagi: minta kunci baru,
+lalu kunci lama dicabut.
 
 Kunci API ini **bukan** `APP_KEY` di `.env` Enesis. `APP_KEY` adalah kunci enkripsi data sensitif karyawan yang wajib
 sama dengan aplikasi Laravel; jangan diubah atau dibagikan.
 
-Untuk pengelola (root), ada dua cara:
+Untuk pengelola: kunci dikelola lewat perintah `reportapi` di server enesis-api (dari folder rilisnya, dengan pengaturan
+database dan Redis yang sama dengan layanan yang berjalan, mis. `.env` di folder itu atau `REPORT_API_ENV_FILE=…`):
 
-**1. Menu web** (dianjurkan): login sebagai root → sidebar **Sistem → Kunci Report API**.
+```bash
+./bin/reportapi kunci buat --nama="Manajemen - Laporan Bulanan" --gaji   # semua endpoint, semua Depo, dengan gaji
+./bin/reportapi kunci buat --nama="Area Manager Jabar" --depo=3,7        # tanpa gaji, hanya Depo 3 dan 7
+./bin/reportapi kunci buat --nama="HR" --endpoint=master.employees       # hanya endpoint tertentu
+./bin/reportapi kunci daftar                                             # semua kunci: awalan, izin, terakhir dipakai
+./bin/reportapi kunci cabut 4                                            # cabut kunci #4 (langsung ditolak)
+```
 
-- **Buat Kunci**: isi nama pemakai, pilih endpoint, centang *Sertakan data gaji* bila perlu, lalu *Semua Depo* atau pilih
-  Depo tertentu. Kunci tampil sekali di layar dengan tombol *Salin*; setelah jendela ditutup kunci tidak bisa dilihat lagi.
-- **Daftar kunci**: pemakai, awalan kunci (`enk_xxxxxxxx…`), endpoint, data gaji, Depo, status, terakhir dipakai, pembuat.
+- **Buat**: kunci tampil sekali di layar; salin dan serahkan lewat saluran yang aman.
+- **Daftar**: pemakai, awalan kunci (`enk_xxxxxxxx…`), endpoint, data gaji, Depo, status, terakhir dipakai, pembuat.
 - **Cabut**: kunci langsung ditolak (401) dan tidak bisa diaktifkan lagi; buat kunci baru bila masih dibutuhkan.
 
-**2. Konsol server** (dari folder rilis, sebagai user aplikasi):
-
-```bash
-cd /opt/enesis/current && sudo -u enesis ./enesis api:kunci buat --nama="Manajemen" --gaji
-```
-
-Opsi lain:
-
-```bash
-enesis api:kunci buat --nama="Manajemen - Laporan Bulanan" --gaji     # semua endpoint, semua Depo, dengan gaji
-enesis api:kunci buat --nama="Area Manager Jabar" --depo=3,7          # tanpa gaji, hanya Depo 3 dan 7
-enesis api:kunci daftar                                               # semua kunci: awalan, izin, terakhir dipakai
-enesis api:kunci cabut 4                                              # cabut kunci #4 (langsung ditolak)
-```
+Kunci tersimpan di Redis, bukan di database Enesis. Bila data Redis hilang, semua kunci harus dibuat ulang.
 
 ## Autentikasi
 
@@ -151,8 +149,14 @@ Semua galat memakai amplop yang sama dengan `data: null`:
 | 400 | `Invalid parameters, ...` | `limit`, `after`, atau `filter` tidak sah (pesan menyebut sebabnya) |
 | 401 | `Unauthorized` | Kunci tidak ada, salah, atau sudah dicabut |
 | 403 | `Forbidden` | Kunci tidak punya izin untuk endpoint ini |
-| 429 | `Too Many Requests` | Lebih dari 120 permintaan per menit per kunci; tunggu sesuai header `Retry-After` |
+| 404 | `Not Found` | Alamat endpoint salah |
+| 405 | `Method Not Allowed` | Selain `GET`/`HEAD` |
+| 429 | `Too Many Requests` | Melewati batas permintaan per menit per kunci (bawaan 120); tunggu sesuai header `Retry-After` |
 | 500 | `Internal Server Error` | Galat server; coba lagi, laporkan bila berulang |
+
+Setiap respons endpoint (setelah kunci diterima) membawa header `X-RateLimit-Limit` (batas per menit) dan
+`X-RateLimit-Remaining` (sisa di menit berjalan). Batas dihitung per menit kalender dan berlaku untuk kunci itu di semua
+server enesis-api.
 
 ```json
 {"code": 400, "message": "Invalid parameters, limit must be an integer", "data": null}
@@ -164,10 +168,15 @@ Contoh pesan 400:
 - `Invalid parameters, limit must be between 1 and 8192`
 - `Invalid parameters, after must be an integer`
 - `Invalid parameters, filter must be a JSON array of filter objects`
+- `Invalid parameters, filter 0: c is required`
+- `Invalid parameters, filter 0: o is required`
+- `Invalid parameters, filter 0: v is required`
 - `Invalid parameters, filter 0: invalid operator "~"`
 - `Invalid parameters, filter 0: l must be AND or OR`
 - `Invalid parameters, unknown column "nama"`
 - `Invalid parameters, value for id must be an integer`
+- `Invalid parameters, value for basic_salary must be a number`
+- `Invalid parameters, value for fullname must be a string`
 - `Invalid parameters, column "basic_salary" is not allowed for this key` (kolom gaji tanpa izin gaji)
 
 ## Filter
@@ -184,7 +193,9 @@ Parameter `filter` berisi array JSON. Tiap objek:
 Catatan:
 
 - `LIKE` memakai `%` sebagai wildcard dan **tidak membedakan huruf besar/kecil** (`%riyadi%` cocok dengan "Ery Riyadi").
-- Kolom angka (ID, flag) menerima angka atau teks angka (`1` atau `"1"`); kolom uang dibandingkan sebagai angka.
+- Kolom angka (ID, flag) menerima angka atau teks angka (`1` atau `"1"`); kolom uang menerima angka atau teks angka
+  (`5000000` atau `"5000000.50"`) dan dibandingkan sebagai angka. `LIKE` boleh dipakai pada kolom apa saja (nilainya
+  dibandingkan sebagai teks, mis. `area_id LIKE "1%"`).
 - Kolom tanggal/waktu dibandingkan sebagai teks dengan format yang sama, jadi `"2026-03-01"` pada `updated_at >=` berarti
   sejak 1 Maret 2026 00:00 WIB.
 - **`AND` dikerjakan lebih dulu dari `OR`** (seperti SQL). `A AND B OR C` berarti `(A AND B) OR C`.
@@ -224,8 +235,11 @@ Untuk mengambil semua data sekaligus, pakai `limit` besar (mis. `1000`) dan ikut
 
 ## Sinkron bertahap (hanya data yang berubah)
 
-Kolom `updated_at` maju setiap kali data berubah. Untuk karyawan, ini termasuk pindah Depo, ganti koordinator, dan
-perubahan area sales. Pola sinkron:
+Kolom `updated_at` maju setiap kali data karyawan berubah. Untuk karyawan, ini termasuk pindah Depo, ganti koordinator,
+dan perubahan area sales, **asalkan database Enesis sudah memasang migrasi 0052** (kolom `dibuat_pada`/`diperbarui_pada`
+beserta triggernya). Sebelum itu, `updated_at` diambil dari waktu ubah data karyawan saja, sehingga pindah Depo, ganti
+koordinator, atau perubahan area **tidak** memajukannya; selama itu ambil ulang semua data secara berkala (mis. harian).
+Tanyakan ke pengelola Enesis bila ragu. Pola sinkron:
 
 1. Pertama kali: ambil semua halaman, simpan, catat waktu mulai pengambilan (WIB).
 2. Berikutnya: ambil dengan filter `updated_at >= <waktu mulai pengambilan sebelumnya>`, timpa baris dengan `id` yang
@@ -269,13 +283,13 @@ python3 contoh/ambil_semua.py master/employees karyawan.csv
 | Hal | Marketama | Enesis |
 |---|---|---|
 | Alamat | `https://report-test.marketamacanvas.com/api/v1/fns/` | `https://<domain-enesis>/api/v1/fns/` |
-| Kunci | dari Marketama | dari root Enesis (`enk_…`) |
+| Kunci | dari Marketama | dari pengelola enesis-api (`enk_…`) |
 | Data gaji | selalu ada | hanya untuk kunci dengan izin gaji, selain itu `null` |
 | `confirmed`, `user_confirm`, `status`, `confirm_date` (employees) | terisi | selalu `null` (alur konfirmasi Marketama tidak ada di Enesis) |
 | Urutan `AND`/`OR` | tidak dijelaskan | `AND` lebih dulu |
 | `LIKE` | (MySQL, umumnya tidak peka huruf) | tidak peka huruf besar/kecil |
 | Waktu | tidak dijelaskan | WIB |
-| Batas permintaan | tidak dijelaskan | 120 per menit per kunci (429) |
+| Batas permintaan | tidak dijelaskan | 120 per menit per kunci, bisa diatur pengelola (429 + `Retry-After`) |
 | Endpoint | 17 | baru `master/employees` |
 
 ## Keamanan
@@ -285,4 +299,5 @@ python3 contoh/ambil_semua.py master/employees karyawan.csv
 - Satu kunci per pemakai/aplikasi, supaya bisa dicabut tanpa mengganggu yang lain.
 - Data yang diambil memuat data pribadi (email, nomor HP) dan, untuk kunci dengan izin gaji, gaji. Simpan hasilnya di
   tempat yang aksesnya terbatas.
-- Kunci bocor atau tidak dipakai lagi: minta root mencabutnya (`api:kunci cabut <id>`).
+- Kunci bocor atau tidak dipakai lagi: minta pengelola mencabutnya (`reportapi kunci cabut <id>`).
+- enesis-api hanya membaca database Enesis (koneksi hanya-baca); API ini tidak bisa mengubah data apa pun.
