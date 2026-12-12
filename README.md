@@ -49,7 +49,16 @@ dengan menyebutkan:
 Kunci berbentuk `enk_` diikuti 40 huruf/angka. Kunci **hanya ditampilkan sekali** saat dibuat; Enesis hanya menyimpan
 sidiknya, jadi kunci yang hilang tidak bisa dilihat lagi: minta kunci baru, lalu kunci lama dicabut.
 
-Untuk pengelola (root), perintah di server:
+Kunci API ini **bukan** `APP_KEY` di `.env` Enesis. `APP_KEY` adalah kunci enkripsi data sensitif karyawan yang wajib
+sama dengan aplikasi Laravel; jangan diubah atau dibagikan.
+
+Untuk pengelola (root), perintah di server (dari folder rilis, sebagai user aplikasi):
+
+```bash
+cd /opt/enesis/current && sudo -u enesis ./enesis api:kunci buat --nama="Manajemen" --gaji
+```
+
+Opsi lain:
 
 ```bash
 enesis api:kunci buat --nama="Manajemen - Laporan Bulanan" --gaji     # semua endpoint, semua Depo, dengan gaji
