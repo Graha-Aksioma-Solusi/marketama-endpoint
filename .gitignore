@@ -1,0 +1,4 @@
+# Hasil unduhan contoh berisi data pribadi: jangan di-commit.
+*.csv
+*.json
+.env
