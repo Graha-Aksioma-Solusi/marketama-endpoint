@@ -6,8 +6,9 @@ Enesis ke aplikasi lain (Excel/Power BI, Google Sheets, skrip, sistem internal) 
 Bentuk API sengaja **sama dengan Report API Marketama** (parameter, filter, paginasi, format respons), jadi klien yang
 sudah membaca API Marketama cukup mengganti alamat dan kuncinya.
 
-> Status: endpoint pertama `GET /api/v1/fns/master/employees` (issue
-> [Graha-Aksioma-Solusi/enesis#237](https://github.com/Graha-Aksioma-Solusi/enesis/issues/237)). Endpoint lain menyusul.
+> Status: **17 endpoint**, sama dengan daftar endpoint Report API Marketama (lihat [Daftar endpoint](#daftar-endpoint);
+> endpoint pertama `master/employees` dari issue
+> [Graha-Aksioma-Solusi/enesis#237](https://github.com/Graha-Aksioma-Solusi/enesis/issues/237)).
 > Implementasinya layanan terpisah [Graha-Aksioma-Solusi/enesis-api](https://github.com/Graha-Aksioma-Solusi/enesis-api):
 > membaca database PostgreSQL Enesis (hanya baca), kunci API dan batas permintaan disimpan di Redis.
 > Semua contoh di repo ini memakai `YOUR_API_KEY` dan data rekaan; jangan pernah menyimpan kunci asli di repo ini.
@@ -47,8 +48,12 @@ menyebutkan:
 
 1. **Nama pemakai** kunci (mis. "Manajemen - Laporan Bulanan"), supaya pemakaian bisa dilacak dan kuncinya bisa dicabut
    sendiri-sendiri.
-2. **Perlu data gaji atau tidak.** Kolom gaji pokok dan tunjangan hanya terisi untuk kunci yang dibuat dengan izin gaji.
-3. **Semua Depo atau Depo tertentu saja.**
+2. **Endpoint yang dibutuhkan** (semua, atau mis. hanya `transactions.sales`); daftar izinnya ada di
+   [Daftar endpoint](#daftar-endpoint).
+3. **Perlu data gaji atau tidak.** Kolom gaji pokok dan tunjangan (endpoint employees) hanya terisi untuk kunci yang
+   dibuat dengan izin gaji.
+4. **Semua Depo atau Depo tertentu saja.** Kunci terbatas Depo hanya melihat data Depo tersebut; data acuan (wilayah,
+   produk, tipe/kategori outlet) tetap terlihat utuh.
 
 Kunci berbentuk `enk_` diikuti 64 karakter heksadesimal (`0`–`9`, `a`–`f`). Kunci **hanya ditampilkan sekali** saat
 dibuat; enesis-api hanya menyimpan sidik SHA-256-nya, jadi kunci yang hilang tidak bisa dilihat lagi: minta kunci baru,
@@ -64,6 +69,7 @@ database dan Redis yang sama dengan layanan yang berjalan, mis. `.env` di folder
 ./bin/reportapi kunci buat --nama="Manajemen - Laporan Bulanan" --gaji   # semua endpoint, semua Depo, dengan gaji
 ./bin/reportapi kunci buat --nama="Area Manager Jabar" --depo=3,7        # tanpa gaji, hanya Depo 3 dan 7
 ./bin/reportapi kunci buat --nama="HR" --endpoint=master.employees       # hanya endpoint tertentu
+./bin/reportapi kunci buat --nama="Sales" --endpoint=transactions.sales,transactions.sale_details   # beberapa endpoint
 ./bin/reportapi kunci daftar                                             # semua kunci: awalan, izin, terakhir dipakai
 ./bin/reportapi kunci cabut 4                                            # cabut kunci #4 (langsung ditolak)
 ```
@@ -136,6 +142,7 @@ Tipe nilai:
 |---|---|---|
 | ID dan flag | angka JSON | `12`, `1`, `0` |
 | Uang | string 3 desimal | `"5500000.000"` |
+| Desimal (koordinat, kuantitas) | string tanpa nol di belakang | `"106.9289383"`, `"6.5"` |
 | Tanggal | string `YYYY-MM-DD` | `"2026-03-02"` |
 | Waktu | string `YYYY-MM-DD HH:MM:SS`, **WIB** | `"2026-03-10 09:30:00"` |
 | Kosong | `null` | `null` |
@@ -193,8 +200,8 @@ Parameter `filter` berisi array JSON. Tiap objek:
 Catatan:
 
 - `LIKE` memakai `%` sebagai wildcard dan **tidak membedakan huruf besar/kecil** (`%riyadi%` cocok dengan "Ery Riyadi").
-- Kolom angka (ID, flag) menerima angka atau teks angka (`1` atau `"1"`); kolom uang menerima angka atau teks angka
-  (`5000000` atau `"5000000.50"`) dan dibandingkan sebagai angka. `LIKE` boleh dipakai pada kolom apa saja (nilainya
+- Kolom angka (ID, flag) menerima angka atau teks angka (`1` atau `"1"`); kolom uang dan desimal menerima angka atau teks
+  angka (`5000000` atau `"5000000.50"`) dan dibandingkan sebagai angka. `LIKE` boleh dipakai pada kolom apa saja (nilainya
   dibandingkan sebagai teks, mis. `area_id LIKE "1%"`).
 - Kolom tanggal/waktu dibandingkan sebagai teks dengan format yang sama, jadi `"2026-03-01"` pada `updated_at >=` berarti
   sejak 1 Maret 2026 00:00 WIB.
@@ -235,7 +242,13 @@ Untuk mengambil semua data sekaligus, pakai `limit` besar (mis. `1000`) dan ikut
 
 ## Sinkron bertahap (hanya data yang berubah)
 
-Kolom `updated_at` maju setiap kali data karyawan berubah. Untuk karyawan, ini termasuk pindah Depo, ganti koordinator,
+Endpoint transaksi (checkin, sales, sale_details) hanya bertambah: ambil baris baru dengan `after` = `id` terbesar yang
+sudah Anda simpan. Penjualan yang dibatalkan setelah Anda ambil akan hilang dari endpoint sales, jadi cocokkan ulang
+beberapa hari terakhir dengan filter `date_trans` secara berkala. Endpoint master yang punya `updated_at` (outlets,
+areas, products, distributors, warehouses, employees) memakai pola di bawah; data acuan tanpa `updated_at` (wilayah,
+tipe/kategori outlet) cukup diambil ulang seluruhnya.
+
+Untuk karyawan, kolom `updated_at` maju setiap kali data karyawan berubah. Untuk karyawan, ini termasuk pindah Depo, ganti koordinator,
 dan perubahan area sales, **asalkan database Enesis sudah memasang migrasi 0052** (kolom `dibuat_pada`/`diperbarui_pada`
 beserta triggernya). Sebelum itu, `updated_at` diambil dari waktu ubah data karyawan saja, sehingga pindah Depo, ganti
 koordinator, atau perubahan area **tidak** memajukannya; selama itu ambil ulang semua data secara berkala (mis. harian).
@@ -257,12 +270,33 @@ menangani baris yang hilang.
 
 ## Daftar endpoint
 
-| # | Endpoint | Isi | Status |
-|---|---|---|---|
-| 3 | [`GET /api/v1/fns/master/employees`](endpoints/employees.md) | Karyawan | tersedia |
-| 1, 2, 4–17 | outlets, areas, products, distributors, wilayah, checkin, sales, … | | belum |
+Semua endpoint `GET`, di bawah `/api/v1/fns/`. Nomor dan nama kolom mengikuti dokumentasi Report API Marketama.
 
-Nomor mengikuti dokumentasi Report API Marketama.
+| # | Endpoint | Isi | Izin kunci | Kolom | Depo |
+|---|---|---|---|---|---|
+| 1 | [`master/outlets`](endpoints/outlets.md#1-list-outlets) | Outlet | `master.outlets` | 31 | Depo area outlet |
+| 2 | [`master/areas`](endpoints/areas.md) | Area | `master.areas` | 13 | Depo area |
+| 3 | [`master/employees`](endpoints/employees.md) | Karyawan | `master.employees` | 24 | Depo hari ini |
+| 4 | [`master/products/brand`](endpoints/products.md#4-list-product-brands) | Merk produk | `master.products.brand` | 5 | acuan |
+| 5 | [`master/products/category`](endpoints/products.md#5-list-product-categories) | Kategori produk | `master.products.category` | 5 | acuan |
+| 6 | [`master/products/sku`](endpoints/products.md#6-list-product-skus) | Produk | `master.products.sku` | 17 | acuan |
+| 7 | [`master/distributors`](endpoints/distributors.md) | Distributor | `master.distributors` | 17 | Depo yang dilayani |
+| 8 | [`master/provinces`](endpoints/wilayah.md) | Provinsi | `master.provinces` | 3 | acuan |
+| 9 | [`master/cities`](endpoints/wilayah.md) | Kota/kabupaten | `master.cities` | 4 | acuan |
+| 10 | [`master/districts`](endpoints/wilayah.md) | Kecamatan | `master.districts` | 5 | acuan |
+| 11 | [`master/villages`](endpoints/wilayah.md) | Kelurahan/desa | `master.villages` | 6 | acuan |
+| 12 | [`transactions/checkin`](endpoints/checkin.md) | Kunjungan outlet | `transactions.checkin` | 16 | Depo kunjungan |
+| 13 | [`transactions/sales`](endpoints/sales.md#13-list-sales) | Penjualan (nota) | `transactions.sales` | 17 | Depo penjualan |
+| 14 | [`transactions/sale_details`](endpoints/sales.md#14-list-sale-details) | Detail penjualan | `transactions.sale_details` | 20 | Depo penjualan |
+| 15 | [`master/warehouses`](endpoints/warehouses.md) | Depo | `master.warehouses` | 16 | Depo itu sendiri |
+| 16 | [`master/outlets/type`](endpoints/outlets.md#16-list-outlet-types-tipe-outlet) | Tipe outlet | `master.outlets.type` | 3 | acuan |
+| 17 | [`master/outlets/category`](endpoints/outlets.md#17-list-outlet-categories-kategori-outlet) | Kategori outlet | `master.outlets.category` | 3 | acuan |
+
+"acuan" = data acuan tanpa Depo: terbuka utuh untuk kunci terbatas Depo.
+
+ID wilayah (provinsi, kota, kecamatan, kelurahan), tipe outlet, kategori outlet, dan kategori karyawan memakai **ID
+Marketama**. ID lain (outlet, area, Depo, karyawan, produk, transaksi) adalah ID Enesis; untuk data hasil tarikan
+Marketama nilainya umumnya sama dengan ID Marketama.
 
 ## Contoh klien
 
@@ -286,18 +320,21 @@ python3 contoh/ambil_semua.py master/employees karyawan.csv
 | Kunci | dari Marketama | dari pengelola enesis-api (`enk_…`) |
 | Data gaji | selalu ada | hanya untuk kunci dengan izin gaji, selain itu `null` |
 | `confirmed`, `user_confirm`, `status`, `confirm_date` (employees) | terisi | selalu `null` (alur konfirmasi Marketama tidak ada di Enesis) |
+| Kolom tanpa padanan di Enesis | terisi | selalu `null`: outlets `outlet_category_id`, `oss_status*`, `audit_status`; areas `price_used`, `info`; sku `sale_discount`; ringkasan transaksi distributor; sale_details `purchase_detail_id` (rincian di halaman tiap endpoint) |
+| Penjualan dibatalkan | (tidak dijelaskan) | tidak ikut di sales dan sale_details |
 | Urutan `AND`/`OR` | tidak dijelaskan | `AND` lebih dulu |
 | `LIKE` | (MySQL, umumnya tidak peka huruf) | tidak peka huruf besar/kecil |
 | Waktu | tidak dijelaskan | WIB |
 | Batas permintaan | tidak dijelaskan | 120 per menit per kunci, bisa diatur pengelola (429 + `Retry-After`) |
-| Endpoint | 17 | baru `master/employees` |
+| Endpoint | 17 | 17 (sama) |
 
 ## Keamanan
 
 - Perlakukan kunci seperti password: jangan ditulis di repo, spreadsheet bersama, atau chat grup. Simpan di variabel
   lingkungan atau pengelola rahasia aplikasi Anda.
 - Satu kunci per pemakai/aplikasi, supaya bisa dicabut tanpa mengganggu yang lain.
-- Data yang diambil memuat data pribadi (email, nomor HP) dan, untuk kunci dengan izin gaji, gaji. Simpan hasilnya di
+- Data yang diambil memuat data pribadi (email dan nomor HP karyawan, kontak outlet) dan, untuk kunci dengan izin gaji,
+  gaji. Simpan hasilnya di
   tempat yang aksesnya terbatas.
 - Kunci bocor atau tidak dipakai lagi: minta pengelola mencabutnya (`reportapi kunci cabut <id>`).
 - enesis-api hanya membaca database Enesis (koneksi hanya-baca); API ini tidak bisa mengubah data apa pun.
