@@ -184,6 +184,8 @@ Contoh pesan 400:
 - `Invalid parameters, value for id must be an integer`
 - `Invalid parameters, value for basic_salary must be a number`
 - `Invalid parameters, value for fullname must be a string`
+- `Invalid parameters, value for date_trans must be a date (YYYY-MM-DD)`
+- `Invalid parameters, value for updated_at must be a date or time (YYYY-MM-DD or YYYY-MM-DD HH:MM:SS)`
 - `Invalid parameters, column "basic_salary" is not allowed for this key` (kolom gaji tanpa izin gaji)
 
 ## Filter
@@ -203,8 +205,23 @@ Catatan:
 - Kolom angka (ID, flag) menerima angka atau teks angka (`1` atau `"1"`); kolom uang dan desimal menerima angka atau teks
   angka (`5000000` atau `"5000000.50"`) dan dibandingkan sebagai angka. `LIKE` boleh dipakai pada kolom apa saja (nilainya
   dibandingkan sebagai teks, mis. `area_id LIKE "1%"`).
-- Kolom tanggal/waktu dibandingkan sebagai teks dengan format yang sama, jadi `"2026-03-01"` pada `updated_at >=` berarti
-  sejak 1 Maret 2026 00:00 WIB.
+- Kolom **tanggal** (`date_trans`, `date_checkin`, `employment_start_date`, …) dibandingkan sebagai tanggal; nilainya
+  wajib `YYYY-MM-DD` (mis. `"2026-03-01"`, bukan `"2026-3-1"` atau `"01-03-2026"`).
+- Kolom **waktu** (`datetime_trans`, `datetime_checkin`, `created_at`, `updated_at`, …) dibandingkan sebagai waktu,
+  dalam WIB; nilainya `YYYY-MM-DD HH:MM:SS`, `YYYY-MM-DD HH:MM`, atau tanggal saja `YYYY-MM-DD`. Tanggal saja berarti
+  **satu hari penuh** (00:00–24:00 WIB), sama seperti kolom tanggal:
+
+  | Filter | Arti |
+  |---|---|
+  | `updated_at >= "2026-03-01"` | sejak 1 Maret 00:00 WIB |
+  | `updated_at > "2026-03-01"` | sejak 2 Maret 00:00 WIB |
+  | `updated_at <= "2026-03-31"` | sampai akhir 31 Maret (31 Maret ikut seluruhnya) |
+  | `updated_at < "2026-03-31"` | sebelum 31 Maret 00:00 WIB |
+  | `updated_at = "2026-03-01"` | sepanjang 1 Maret |
+  | `updated_at >= "2026-03-01 08:30:00"` | sejak 1 Maret 08:30:00 WIB |
+
+  Nilai yang bukan tanggal/waktu ditolak dengan 400. `LIKE` tetap mencocokkan teks yang tampil di respons,
+  mis. `datetime_trans LIKE "2026-03%"`.
 - **`AND` dikerjakan lebih dulu dari `OR`** (seperti SQL). `A AND B OR C` berarti `(A AND B) OR C`.
 
 Contoh:
